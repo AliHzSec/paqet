@@ -2,6 +2,12 @@
 # Role must be explicitly set
 role: "client"
 
+# Reverse mode: the server initiates the tunnel to this client (set on both sides).
+# Requires listen.addr below instead of server.addr; see "Reverse Mode" in README.md.
+# reverse: true
+# listen:
+#   addr: ":9998"   # Tunnel port; must match network.ipv4.addr port and differ from forward/socks5 ports
+
 # Logging configuration
 log:
   level: "info"  # none, debug, info, warn, error, fatal
@@ -41,7 +47,7 @@ network:
   # pcap:
     # sockbuf: 4194304                        # 4MB buffer (default for client)
 
-# Server connection settings
+# Server connection settings (not used in reverse mode)
 server:
   addr: "10.0.0.100:9999"  # CHANGE ME: paqet server address and port
 

@@ -6,13 +6,18 @@ import (
 	"math/rand"
 	"net"
 	"os"
+	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/gopacket/gopacket/pcap"
 
 	"paqet/internal/conf"
+	"paqet/internal/flog"
 )
+
+const txDropLogInterval = 10 * time.Second
 
 type PacketConn struct {
 	cfg           *conf.Network
@@ -20,6 +25,8 @@ type PacketConn struct {
 	recvHandle    *RecvHandle
 	readDeadline  atomic.Value
 	writeDeadline atomic.Value
+	txDrops       atomic.Uint64
+	txDropLogged  atomic.Int64
 }
 
 func New(cfg *conf.Network) (*PacketConn, error) {
@@ -77,10 +84,32 @@ func (c *PacketConn) WriteTo(data []byte, addr net.Addr) (n int, err error) {
 
 	err = c.sendHandle.Write(data, daddr)
 	if err != nil {
+		// kcp-go permanently fails the whole session on any write error, so a
+		// packet dropped by a full local transmit queue must look like ordinary
+		// packet loss that KCP retransmits.
+		if isTxQueueFull(err) {
+			c.reportTxDrop()
+			return len(data), nil
+		}
 		return 0, err
 	}
 
 	return len(data), nil
+}
+
+// isTxQueueFull reports whether the kernel dropped the packet because the
+// interface transmit queue was full. libpcap exposes ENOBUFS only as text.
+func isTxQueueFull(err error) bool {
+	return strings.Contains(strings.ToLower(err.Error()), syscall.ENOBUFS.Error())
+}
+
+func (c *PacketConn) reportTxDrop() {
+	drops := c.txDrops.Add(1)
+	now := time.Now().UnixNano()
+	last := c.txDropLogged.Load()
+	if now-last >= int64(txDropLogInterval) && c.txDropLogged.CompareAndSwap(last, now) {
+		flog.Warnf("%d outgoing packets dropped so far: interface transmit queue full (ENOBUFS); consider raising the qdisc limits", drops)
+	}
 }
 
 func (c *PacketConn) Close() error {

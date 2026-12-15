@@ -78,6 +78,7 @@ func (c *Conn) Close() error {
 	return err
 }
 
+func (c *Conn) CloseChan() <-chan struct{}         { return c.Session.CloseChan() }
 func (c *Conn) LocalAddr() net.Addr                { return c.Session.LocalAddr() }
 func (c *Conn) RemoteAddr() net.Addr               { return c.Session.RemoteAddr() }
 func (c *Conn) SetDeadline(t time.Time) error      { return c.UDPSession.SetDeadline(t) }
