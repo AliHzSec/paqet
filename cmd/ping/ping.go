@@ -33,8 +33,8 @@ func sendPacket() {
 		log.Fatalf("failed to parse configuration: %v", err)
 	}
 
-	if cfg.Role != "client" {
-		log.Fatalf("ping command requires client configuration")
+	if cfg.Role != "client" || cfg.Reverse {
+		log.Fatalf("ping command requires a non-reverse client configuration")
 	}
 
 	netCfg := cfg.Network

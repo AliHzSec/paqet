@@ -2,43 +2,42 @@ package client
 
 import (
 	"context"
-	"sync"
+	"errors"
+	"time"
 
 	"paqet/internal/conf"
 	"paqet/internal/flog"
-	"paqet/internal/pkg/iterator"
+	"paqet/internal/tnet"
 )
+
+const strmRetryDelay = 200 * time.Millisecond
 
 type Client struct {
 	cfg     *conf.Conf
-	iter    *iterator.Iterator[*timedConn]
+	pool    connPool
 	udpPool *udpPool
-	mu      sync.Mutex
 }
 
 func New(cfg *conf.Conf) (*Client, error) {
 	c := &Client{
 		cfg:     cfg,
-		iter:    &iterator.Iterator[*timedConn]{},
 		udpPool: newUDPPool(),
 	}
 	return c, nil
 }
 
 func (c *Client) Start(ctx context.Context) error {
-	for i := range c.cfg.Transport.Conn {
-		tc, err := newTimedConn(c.cfg)
-		if err != nil {
-			flog.Errorf("failed to create connection %d: %v", i+1, err)
-			return err
-		}
-		c.iter.Items = append(c.iter.Items, tc)
+	var err error
+	if c.cfg.Reverse {
+		c.pool, err = newAcceptPool(ctx, c.cfg)
+	} else {
+		c.pool, err = newDialPool(c.cfg)
 	}
-	context.AfterFunc(ctx, func() {
-		for _, tc := range c.iter.Items {
-			tc.close()
-		}
-	})
+	if err != nil {
+		flog.Errorf("failed to start client transport: %v", err)
+		return err
+	}
+	context.AfterFunc(ctx, c.pool.close)
 
 	go c.ticker(ctx)
 	go c.udpPool.ticker(ctx)
@@ -51,6 +50,32 @@ func (c *Client) Start(ctx context.Context) error {
 	if c.cfg.Network.IPv6.Addr != nil {
 		ipv6Addr = c.cfg.Network.IPv6.Addr.IP.String()
 	}
-	flog.Infof("client IPv4:%s IPv6:%s -> %s (%d connections)", ipv4Addr, ipv6Addr, c.cfg.Server.Addr, len(c.iter.Items))
+	if c.cfg.Reverse {
+		flog.Infof("client IPv4:%s IPv6:%s waiting for reverse connections from the server on :%d", ipv4Addr, ipv6Addr, c.cfg.Listen.Addr.Port)
+	} else {
+		flog.Infof("client IPv4:%s IPv6:%s -> %s (%d connections)", ipv4Addr, ipv6Addr, c.cfg.Server.Addr, c.cfg.Transport.Conn)
+	}
 	return nil
+}
+
+func (c *Client) newStrm(ctx context.Context) (tnet.Strm, error) {
+	for {
+		conn, err := c.pool.get(ctx)
+		if err == nil {
+			var strm tnet.Strm
+			if strm, err = conn.OpenStrm(); err == nil {
+				return strm, nil
+			}
+		}
+		if errors.Is(err, errNoTunnel) || ctx.Err() != nil {
+			return nil, err
+		}
+		flog.Debugf("failed to open stream, retrying: %v", err)
+
+		select {
+		case <-time.After(strmRetryDelay):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 }

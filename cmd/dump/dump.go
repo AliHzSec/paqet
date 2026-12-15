@@ -40,8 +40,9 @@ var Cmd = &cobra.Command{
 			log.Fatalf("failed to parse configuration: %v", err)
 		}
 
-		if cfg.Role != "server" {
-			log.Fatalf("dump command requires server configuration")
+		listening := (cfg.Role == "server") != cfg.Reverse
+		if !listening {
+			log.Fatalf("dump command requires the listening side: a server, or a client in reverse mode")
 		}
 
 		ctx, cancel := context.WithCancel(context.Background())

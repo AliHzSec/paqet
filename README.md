@@ -234,6 +234,55 @@ The `transport.kcp.block` parameter determines the encryption method.
 
 The `network.tcp.local_flag` and `network.tcp.remote_flag` arrays cycle through flag combinations to vary traffic patterns. Common patterns: `["PA"]` (standard data), `["S"]` (connection setup), `["A"]` (acknowledgment).
 
+### Reverse Mode
+
+By default the client initiates the tunnel towards the server. Set `reverse: true` on **both** sides to make the server initiate it instead, for networks where traffic initiated from the client side is blocked or throttled but traffic initiated from the server side is not. Only the transport direction changes: the client still opens the `socks5`/`forward` listeners, and the server still connects to the targets.
+
+| Side   | Normal mode              | Reverse mode                                                                         |
+| :----- | :----------------------- | :----------------------------------------------------------------------------------- |
+| Client | Dials `server.addr`      | Listens on `listen.addr` (must match the `network.ipv4/ipv6.addr` port)              |
+| Server | Listens on `listen.addr` | Dials `client.addr` and keeps `transport.conn` connections open, redialing when lost |
+
+Reverse client:
+
+```yaml
+role: "client"
+reverse: true
+listen:
+  addr: ":9998" # Tunnel port; must differ from every forward/socks5 listen port
+forward:
+  - listen: "0.0.0.0:2083"
+    target: "127.0.0.1:1194" # Resolved on the server
+    protocol: "tcp"
+network:
+  ipv4:
+    addr: "203.0.113.10:9998" # Port must match listen.addr
+  # ...
+```
+
+Reverse server:
+
+```yaml
+role: "server"
+reverse: true
+client:
+  addr: "203.0.113.10:9998" # The reverse client's public IP and listen port
+network:
+  ipv4:
+    addr: "198.51.100.20:0" # Port 0 picks a random local port per connection
+  # ...
+transport:
+  conn: 4
+  # ...
+```
+
+Notes:
+
+- The firewall rules swap sides: apply the **server** rules above on the reverse client (with its `listen.addr` port), and the client-side equivalent on the reverse server, which matches on the remote port: `iptables -t raw -A PREROUTING -p tcp --sport <PORT> -j NOTRACK`, `iptables -t raw -A OUTPUT -p tcp --dport <PORT> -j NOTRACK`, and `iptables -t mangle -A OUTPUT -p tcp --dport <PORT> --tcp-flags RST RST -j DROP`.
+- If the server is not connected, new client-side connections wait up to 10 seconds for it and are then closed.
+- `network.tcp.remote_flag` is not exchanged in reverse mode; each side sends with its own `local_flag`.
+- `paqet dump` runs on the listening side, which is the client in reverse mode. `paqet ping` is not available in reverse mode.
+
 # Architecture & Security Model
 
 ### The `pcap` Approach and Firewall Bypass

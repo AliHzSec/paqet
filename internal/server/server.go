@@ -21,6 +21,14 @@ func New(cfg *conf.Conf) (*Server, error) {
 }
 
 func (s *Server) Start(ctx context.Context) error {
+	if s.cfg.Reverse {
+		for i := range s.cfg.Transport.Conn {
+			go s.dialLoop(ctx, i+1)
+		}
+		flog.Infof("server opening %d reverse connections to client %s", s.cfg.Transport.Conn, s.cfg.Client.Addr)
+		return nil
+	}
+
 	listener, err := kcp.Listen(s.cfg.Transport.KCP, s.cfg.Network)
 	if err != nil {
 		return fmt.Errorf("could not start KCP listener: %w", err)
@@ -38,12 +46,11 @@ func (s *Server) listen(ctx context.Context, listener tnet.Listener) {
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
-			select {
-			case <-ctx.Done():
-				return
-			default:
-				continue
+			// kcp-go only returns terminal errors here (closed listener or socket failure).
+			if ctx.Err() == nil {
+				flog.Errorf("listener stopped accepting connections: %v", err)
 			}
+			return
 		}
 		flog.Infof("accepted new connection from %s (local: %s)", conn.RemoteAddr(), conn.LocalAddr())
 
