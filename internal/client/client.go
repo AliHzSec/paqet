@@ -39,7 +39,6 @@ func (c *Client) Start(ctx context.Context) error {
 	}
 	context.AfterFunc(ctx, c.pool.close)
 
-	go c.ticker(ctx)
 	go c.udpPool.ticker(ctx)
 
 	ipv4Addr := "<nil>"

@@ -16,7 +16,7 @@ func (s *Server) handleConnect(ctx context.Context, conn net.Conn, req *request)
 		return
 	}
 	defer strm.Close()
-	flog.Infof("SOCKS5 accepted TCP connection %s -> %s", conn.RemoteAddr(), req.address())
+	flog.Debugf("SOCKS5 accepted TCP connection %s -> %s", conn.RemoteAddr(), req.address())
 
 	lAddr := conn.LocalAddr().(*net.TCPAddr)
 	if _, err := conn.Write(append([]byte{ver, repSuccess, 0x00}, putAddr(nil, lAddr.IP, lAddr.Port)...)); err != nil {

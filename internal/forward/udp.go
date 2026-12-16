@@ -81,7 +81,7 @@ func (f *Forward) udpToStrm(ctx context.Context, conn *net.UDPConn, cAddr netip.
 	sess.key = k
 	defer f.closeUDPSess(cAddr, sess)
 
-	flog.Infof("accepted UDP connection %d for %s -> %s", strm.SID(), cAddr, f.targetAddr)
+	flog.Debugf("accepted UDP connection %d for %s -> %s", strm.SID(), cAddr, f.targetAddr)
 	go func() {
 		defer f.closeUDPSess(cAddr, sess)
 		f.strmToUDP(ctx, strm, conn, cAddr, sess)
