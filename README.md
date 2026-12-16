@@ -222,13 +222,33 @@ paqet uses unified YAML configuration for client and server. The `role` field mu
 
 ### Encryption Modes
 
-The `transport.kcp.block` parameter determines the encryption method.
+The `transport.kcp.block` parameter selects the cipher applied to the transport. All modes derive the key from `transport.kcp.key` with PBKDF2 (100k iterations, SHA-256), so the key must be identical on both ends. Pick based on your CPU and threat model:
+
+| `block` | Notes | When to use |
+| :------ | :---- | :---------- |
+| `aes-128-gcm` | AES-128 with authentication (AEAD). Hardware-accelerated on any CPU with AES-NI. | **Recommended default** on modern hardware. |
+| `aes` / `aes-128` / `aes-192` | AES-256 / 128 / 192 in CFB mode. Fast with AES-NI. | When you want AES but not GCM, or need a specific key size. |
+| `salsa20` | Fast stream cipher, competitive **without** AES-NI. | Low-end CPUs lacking AES-NI. |
+| `sm4` | Chinese national standard block cipher. | Only if you specifically need SM4. |
+| `twofish`, `blowfish`, `cast5`, `3des`, `tea`, `xtea` | Legacy ciphers, slower and/or weaker. | Not recommended; kept for interoperability. |
+| `xor` | **Not encryption** — trivially reversible obfuscation only. | Never for confidentiality. |
+| `none` | Plaintext with the protocol header (protocol-compatible). | Disable encryption; see warning below. |
+| `null` | Raw data, no header. Highest performance, least secure. | Disable encryption; see warning below. |
+
+> [!TIP]
+> If AES-NI is present (check `grep -o aes /proc/cpuinfo | head -1` on Linux), AES is essentially free, so there is little performance reason to drop encryption even when the tunneled payload is already encrypted (e.g. OpenVPN or WireGuard inside the tunnel). On a CPU without AES-NI, prefer `salsa20`.
 
 > [!WARNING]
-> `none` and `null` modes disable authentication, anyone with your server IP and port can connect.
+> `none` and `null` disable authentication: anyone who knows your server IP and port can connect. Only use them when the tunneled payload provides its own encryption and authentication.
 
-- **`none`** - Plaintext with protocol header (protocol-compatible)
-- **`null`** - Raw data, no header (highest performance, least secure)
+### Performance Tuning
+
+Throughput over a single KCP flow is bounded by the bandwidth-delay product: `window × MSS / RTT`. The client-side defaults (`rcvwnd: 512`, `sndwnd: 128`) are deliberately conservative for low-memory hosts and will cap a high-latency long-distance link. To raise throughput:
+
+- **Enlarge the windows** on the receiving side of your bulk traffic. For downloads (server → client) raise the client `transport.kcp.rcvwnd` (and keep the server `sndwnd` at least as large); for uploads raise the client `sndwnd`. Keep `smuxbuf`/`streambuf` at or above the window's worth of bytes. Cost: memory of roughly `(sndwnd + rcvwnd) × mtu` per connection, and oversizing causes bufferbloat (higher latency under load), so pair large windows with an `fq` qdisc.
+- **Use more connections** (`transport.conn`) to aggregate window and sidestep per-flow shaping. The client's `network` port must be `0` when `conn > 1`.
+- **Enable FEC on lossy links** (`transport.kcp.dshard`/`pshard`). Parity packets reconstruct losses without a retransmit round-trip, which lowers tail latency and jitter at the cost of extra bandwidth (`dshard: 10, pshard: 1` ≈ 10% overhead). Leave it off on clean links.
+- **Lower-latency KCP mode:** `fast2`/`fast3` flush more often and acknowledge immediately, trading some CPU and redundant traffic for lower latency.
 
 ### TCP Flag Cycling
 
