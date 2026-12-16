@@ -3,6 +3,7 @@ package conf
 import (
 	"crypto/sha256"
 	"fmt"
+	"slices"
 
 	"github.com/xtaci/kcp-go/v5"
 	"golang.org/x/crypto/pbkdf2"
@@ -29,6 +30,23 @@ var blockCrypts = map[string]blockCrypt{
 	"sm4":         {16, func(key []byte) (kcp.BlockCrypt, error) { return kcp.NewSM4BlockCrypt(key) }},
 	"none":        {0, func(key []byte) (kcp.BlockCrypt, error) { return kcp.NewNoneBlockCrypt(key) }},
 	"null":        {0, func(key []byte) (kcp.BlockCrypt, error) { return nil, nil }},
+}
+
+// blockNames returns the supported cipher names in sorted order. It is the
+// single source of truth for validation, so the set can never drift from what
+// newBlock actually implements.
+func blockNames() []string {
+	names := make([]string, 0, len(blockCrypts))
+	for name := range blockCrypts {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+func isValidBlock(block string) bool {
+	_, ok := blockCrypts[block]
+	return ok
 }
 
 func newBlock(block, key string) (kcp.BlockCrypt, error) {
