@@ -36,7 +36,7 @@ func (f *Forward) handleTCPConn(ctx context.Context, conn net.Conn) {
 		return
 	}
 	defer strm.Close()
-	flog.Infof("accepted TCP connection %s -> %s", conn.RemoteAddr(), f.targetAddr)
+	flog.Debugf("accepted TCP connection %s -> %s", conn.RemoteAddr(), f.targetAddr)
 
 	errCh := make(chan error, 2)
 	go func() { errCh <- buffer.CopyT(conn, strm) }()

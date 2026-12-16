@@ -109,7 +109,7 @@ func (s *Server) udpToStrm(ctx context.Context, a *associate, d *datagram) {
 	s.client.Touch(k)
 
 	if new {
-		flog.Infof("SOCKS5 accepted UDP connection %s -> %s", a.cAddr, d.address())
+		flog.Debugf("SOCKS5 accepted UDP connection %s -> %s", a.cAddr, d.address())
 		hdr := (&datagram{atyp: d.atyp, addr: d.addr, port: d.port}).bytes()
 		go func() {
 			defer s.client.CloseUDP(k, strm)

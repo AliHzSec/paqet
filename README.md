@@ -338,6 +338,7 @@ This means a rule like `ufw deny <PORT>` will have no effect on the proxy's oper
     - **Cloud Provider Firewalls:** Ensure your cloud provider's security group allows TCP traffic on your `listen.addr` port.
     - **NAT/Port Configuration:** For servers, ensure `listen.addr` and `network.ipv4.addr` ports match. For clients, use port `0` in `network.ipv4.addr` for automatic port assignment to avoid conflicts.
 3.  **Use `ping` and `dump`:** Use `paqet ping -c config.yaml` to test the connection. Use `paqet dump -p <PORT>` on the server to see if packets are arriving.
+4.  **`ENOBUFS` / "interface transmit queue full" warnings:** Under sustained high throughput, paqet can hand packets to the kernel faster than the interface's queueing discipline (qdisc) drains them. The kernel then returns `ENOBUFS` and drops the packet; paqet treats this as ordinary packet loss and lets KCP retransmit, so the tunnel keeps working, but the dropped-and-retransmitted packets waste CPU. This is a local send-side bottleneck, not a network problem, and it is tuned at the OS level rather than in the config. On Linux, raise the interface transmit queue and use a fair qdisc on the sending host (typically the server), for example `sudo ip link set dev eth0 txqueuelen 10000` and `sudo tc qdisc replace dev eth0 root fq`. Replace `eth0` with your interface.
 
 ## Acknowledgments
 
